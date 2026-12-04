@@ -2,6 +2,7 @@ import datetime
 import json
 import os
 import re
+import time
 from io import BytesIO
 
 import streamlit as st
@@ -51,7 +52,7 @@ FOOTER_RIGHTS = f"כל הזכויות שייכות לנתנאל עוז הררי 
 VAT_RATE = 0.18
 MIN_CALLOUT_PRICE = 350
 OUT_OF_AREA_FUEL = 70
-GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash"]  # השני הוא גיבוי
+GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite"]
 
 PRICING_RULES_PROMPT = """
 אתה מערכת תמחור והנדסת חשמל עבור העסק "נתנאל עוז הררי פתרונות חשמל" (ממוקם בראשון לציון).
@@ -348,16 +349,19 @@ def analyze_work(api_key: str, description: str, uploaded_file) -> dict:
             contents.append("מצורף צילום תוכנית אדריכלית/חשמל. הפק ממנו כתב כמויות מלא ומפורט.")
 
     last_error = None
-    for model_name in GEMINI_MODELS:
-        try:
-            response = client.models.generate_content(
-                model=model_name,
-                contents=contents,
-                config=types.GenerateContentConfig(response_mime_type="application/json"),
-            )
-            return parse_json_response(response.text)
-        except Exception as exc:
-            last_error = exc
+    for attempt in range(3):
+        if attempt:
+            time.sleep(5 * attempt)  # המתנה לפני ניסיון חוזר בזמן עומס
+        for model_name in GEMINI_MODELS:
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=contents,
+                    config=types.GenerateContentConfig(response_mime_type="application/json"),
+                )
+                return parse_json_response(response.text)
+            except Exception as exc:
+                last_error = exc
     raise last_error
 
 
