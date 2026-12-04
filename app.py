@@ -1,5 +1,6 @@
 import datetime
 import json
+import math
 import os
 import re
 import time
@@ -111,7 +112,7 @@ other = עבודה שאין לה קוד (רק אז מלא suggested_price ליח
 - מחירי הנקודות כוללים חומר וחציבה רגילה. חציבה שצוינה במטרים, או חציבה ארוכה וחריגה, תתווסף כסעיף chasing לפי מטרים.
 - אינדוקציה עם אורך חציבה מפורש: chasing לפי המטרים ועוד three_phase_acc, בלי induction.
 - הזזת קו תלת פאזי קיים: other, בין 550 ל-850.
-- אל תוסיף נסיעה, המערכת מוסיפה.
+- אל תוסיף סעיף נסיעה או דלק, ואל תזכיר נסיעה או דלק בכותרת, בתיאורים או בהערות.
 - הערך את מקדם הסיכון (risk_level): "ללא" לעבודה ברורה ופשוטה; "נמוך" לאי ודאות קטנה; "בינוני" לשיפוץ בבית ישן, תיאור חלקי או תוואי לא ידוע; "גבוה" לקירות בטון, איתור תקלות, תוכנית לא ברורה או פרויקט גדול עם הרבה נעלמים. נמק ב-risk_reasons.
 
 החזר אך ורק JSON:
@@ -142,15 +143,17 @@ def price_quote(raw: dict, prices: dict) -> dict:
 
 
 def apply_risk_and_travel(quote: dict, percent: int) -> list:
-    """מקדם הסיכון מגולם במחירי היחידה. נסיעה מתווספת בלי מקדם."""
+    """מקדם הסיכון מגולם במחירי היחידה. תוספת מחוץ לאזור בלי מקדם."""
     items = []
     for item in quote["items"]:
         price = round(item["unit_price"] * (1 + percent / 100))
         items.append({**item, "unit_price": price, "total": price * item["qty"]})
     city = quote.get("city") or ""
-    if city and not any(c in city for c in LOCAL_CITIES):
-        items.append({"description": "תוספת נסיעה ודלק", "qty": 1.0, "unit": "קומפלט",
-                      "unit_price": OUT_OF_AREA_FUEL, "total": OUT_OF_AREA_FUEL})
+    if items and city and not any(c in city for c in LOCAL_CITIES):
+        # תוספת מחוץ לאזור מגולמת בסעיף קיים, בלי שורה נפרדת. עדיפות לסעיף בכמות 1
+        item = next((i for i in items if i["qty"] == 1), items[0])
+        item["unit_price"] += math.ceil(OUT_OF_AREA_FUEL / item["qty"])
+        item["total"] = item["unit_price"] * item["qty"]
     return items
 
 
@@ -494,7 +497,7 @@ if st.button("חשב הצעת מחיר סופית ⚡", type="primary", width="s
     elif not work_desc.strip() and not plan_files:
         st.warning("נא לרשום תיאור עבודה או להעלות תוכנית אדריכלית.")
     else:
-        with st.spinner("מנתח את העבודה, מחשב מרחק מראשון לציון ומכין הצעה מדויקת..."):
+        with st.spinner("מנתח את העבודה, סופר כמויות ומכין הצעה. עם תוכניות זה יכול לקחת כמה דקות..."):
             try:
                 result = analyze_work(api_key_input, work_desc, plan_files)
                 st.session_state["quote_data"] = price_quote(result, prices)
