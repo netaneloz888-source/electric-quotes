@@ -51,6 +51,7 @@ FOOTER_RIGHTS = f"כל הזכויות שייכות לנתנאל עוז הררי 
 VAT_RATE = 0.18
 MIN_CALLOUT_PRICE = 350
 OUT_OF_AREA_FUEL = 70
+GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash"]  # השני הוא גיבוי
 
 PRICING_RULES_PROMPT = """
 אתה מערכת תמחור והנדסת חשמל עבור העסק "נתנאל עוז הררי פתרונות חשמל" (ממוקם בראשון לציון).
@@ -97,7 +98,25 @@ def bidi_hebrew(text: str) -> str:
     """המרת טקסט עברי מעורב באנגלית/מספרים לתצוגה תקינה ב-PDF."""
     if not text:
         return ""
-    return get_display(str(text))
+    return get_display(str(text), base_dir="R")
+
+
+def wrap_hebrew(pdf, text: str, width: float) -> list:
+    """שבירת שורות לפני היפוך הכיוון, כדי שסדר השורות יישמר."""
+    lines, current = [], ""
+    for word in str(text).split():
+        candidate = f"{current} {word}".strip()
+        if current and pdf.get_string_width(candidate) > width - 4:
+            lines.append(current)
+            current = word
+        else:
+            current = candidate
+    lines.append(current)
+    return [bidi_hebrew_rtl(line) for line in lines]
+
+
+def bidi_hebrew_rtl(text: str) -> str:
+    return get_display(str(text), base_dir="R") if text else ""
 
 
 def find_hebrew_font() -> str:
@@ -129,8 +148,8 @@ class QuotePDF(FPDF):
         super().__init__()
         self.has_custom_font = bool(regular_font)
         if self.has_custom_font:
-            self.add_font("HebFont", "", regular_font, uni=True)
-            self.add_font("HebFont", "B", bold_font or regular_font, uni=True)
+            self.add_font("HebFont", "", regular_font)
+            self.add_font("HebFont", "B", bold_font or regular_font)
 
     def set_heb_font(self, style: str = "", size: int = 11):
         if self.has_custom_font:
@@ -175,7 +194,7 @@ def generate_pdf_bytes(quote_data: dict, customer_name: str, adjustment: float) 
 
     # פרטי הצעה ולקוח
     pdf.set_heb_font("B", 15)
-    pdf.cell(0, 10, bidi_hebrew("הצעת מחיר / כתב כמויות"), align="R", ln=True)
+    pdf.cell(0, 10, bidi_hebrew("הצעת מחיר / כתב כמויות"), align="R", new_x="LMARGIN", new_y="NEXT")
 
     pdf.set_heb_font("", 11)
     client_display = customer_name.strip() if customer_name.strip() else "לקוח/ה יקר/ה"
@@ -189,13 +208,13 @@ def generate_pdf_bytes(quote_data: dict, customer_name: str, adjustment: float) 
         f"תאריך הפקה: {today_str} | תוקף ההצעה: להיום בלבד ({today_str})",
     ]
     for line in meta_lines:
-        pdf.cell(0, 7, bidi_hebrew(line), align="R", ln=True)
+        pdf.cell(0, 7, bidi_hebrew(line), align="R", new_x="LMARGIN", new_y="NEXT")
 
     pdf.ln(5)
 
     # כותרות טבלה (מימין לשמאל)
     # עמודות מימין לשמאל: סה"כ (30) | מחיר יח' (28) | יחידה (22) | כמות (20) | תיאור העבודה (80)
-    col_widths = [30, 28, 22, 20, 80]
+    col_widths = [30, 28, 22, 20, 90]
     headers = ['סה"כ (ש"ח)', 'מחיר יח\'', "יחידה", "כמות", "תיאור הסעיף"]
 
     pdf.set_fill_color(226, 232, 240)
@@ -224,22 +243,26 @@ def generate_pdf_bytes(quote_data: dict, customer_name: str, adjustment: float) 
             desc,
         ]
 
-        # חישוב גובה שורה לפי אורך תיאור
-        line_count = max(1, (len(desc) // 38) + 1)
-        row_h = max(8, line_count * 6)
+        # חישוב גובה שורה לפי רוחב התיאור בפועל
+        desc_lines = wrap_hebrew(pdf, desc, col_widths[4])
+        row_h = max(8, len(desc_lines) * 6)
 
+        if pdf.get_y() + row_h > 265:
+            pdf.add_page()
         x_start = pdf.get_x()
         y_start = pdf.get_y()
 
-        if y_start + row_h > 265:
-            pdf.add_page()
-            x_start = pdf.get_x()
-            y_start = pdf.get_y()
+        x = x_start
+        for w, val in zip(col_widths[:4], row_vals[:4]):
+            pdf.set_xy(x, y_start)
+            pdf.cell(w, row_h, bidi_hebrew(val), border=1, align="C")
+            x += w
 
-        for idx, (w, val) in enumerate(zip(col_widths, row_vals)):
-            pdf.set_xy(x_start + sum(col_widths[:idx]), y_start)
-            align = "R" if idx == 4 else "C"
-            pdf.multi_cell(w, row_h / line_count if idx == 4 else row_h, bidi_hebrew(val), border=1, align=align)
+        pdf.rect(x, y_start, col_widths[4], row_h)
+        line_h = row_h / len(desc_lines)
+        for n, line in enumerate(desc_lines):
+            pdf.set_xy(x, y_start + n * line_h)
+            pdf.cell(col_widths[4], line_h, line, align="R")
 
         pdf.set_xy(x_start, y_start + row_h)
 
@@ -260,8 +283,8 @@ def generate_pdf_bytes(quote_data: dict, customer_name: str, adjustment: float) 
 
     # סיכום כספי
     pdf.set_heb_font("", 10)
-    pdf.cell(0, 6, bidi_hebrew(f'סכום לפני מע"מ: {before_vat:,.2f} ש"ח'), align="R", ln=True)
-    pdf.cell(0, 6, bidi_hebrew(f'מע"מ (18%): {vat_amount:,.2f} ש"ח'), align="R", ln=True)
+    pdf.cell(0, 6, bidi_hebrew(f'סכום לפני מע"מ: {before_vat:,.2f} ש"ח'), align="R", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 6, bidi_hebrew(f'מע"מ (18%): {vat_amount:,.2f} ש"ח'), align="R", new_x="LMARGIN", new_y="NEXT")
 
     pdf.set_heb_font("B", 13)
     pdf.set_fill_color(241, 245, 249)
@@ -272,14 +295,14 @@ def generate_pdf_bytes(quote_data: dict, customer_name: str, adjustment: float) 
         border=1,
         align="R",
         fill=True,
-        ln=True,
+        new_x="LMARGIN", new_y="NEXT",
     )
 
     pdf.ln(6)
 
     # הערות ותנאים
     pdf.set_heb_font("B", 11)
-    pdf.cell(0, 7, bidi_hebrew("הערות ותנאי הצעה:"), align="R", ln=True)
+    pdf.cell(0, 7, bidi_hebrew("הערות ותנאי הצעה:"), align="R", new_x="LMARGIN", new_y="NEXT")
     pdf.set_heb_font("", 10)
 
     notes = list(quote_data.get("notes", []))
@@ -293,7 +316,8 @@ def generate_pdf_bytes(quote_data: dict, customer_name: str, adjustment: float) 
             notes.append(dn)
 
     for note in notes:
-        pdf.multi_cell(0, 6, bidi_hebrew(f"• {note}"), align="R")
+        for line in wrap_hebrew(pdf, f"• {note}", pdf.epw):
+            pdf.cell(0, 6, line, align="R", new_x="LMARGIN", new_y="NEXT")
 
     return bytes(pdf.output())
 
@@ -323,27 +347,36 @@ def analyze_work(api_key: str, description: str, uploaded_file) -> dict:
             contents.append(img)
             contents.append("מצורף צילום תוכנית אדריכלית/חשמל. הפק ממנו כתב כמויות מלא ומפורט.")
 
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
-        contents=contents,
-        config=types.GenerateContentConfig(
-            temperature=0.15,
-            response_mime_type="application/json",
-        ),
-    )
-    return parse_json_response(response.text)
+    last_error = None
+    for model_name in GEMINI_MODELS:
+        try:
+            response = client.models.generate_content(
+                model=model_name,
+                contents=contents,
+                config=types.GenerateContentConfig(response_mime_type="application/json"),
+            )
+            return parse_json_response(response.text)
+        except Exception as exc:
+            last_error = exc
+    raise last_error
 
 
 # --- סרגל צד להגדרת מפתח API ---
 with st.sidebar:
     st.header("⚙️ הגדרות חיבור")
-    default_key = st.secrets.get("GEMINI_API_KEY", "") if hasattr(st, "secrets") else ""
-    api_key_input = st.text_input(
-        "מפתח Gemini API",
-        value=default_key,
-        type="password",
-        help="הדבק מפתח מ-Google AI Studio או הגדר ב-Secrets של Streamlit Cloud.",
-    )
+    try:
+        secret_key = st.secrets.get("GEMINI_API_KEY", "")
+    except Exception:
+        secret_key = ""
+    if secret_key:
+        api_key_input = secret_key
+        st.success("מפתח Gemini מוגדר ✔")
+    else:
+        api_key_input = st.text_input(
+            "מפתח Gemini API",
+            type="password",
+            help="הדבק מפתח מ-Google AI Studio או הגדר ב-Secrets של Streamlit Cloud.",
+        )
     st.divider()
     st.markdown(
         f"""
@@ -377,7 +410,7 @@ with col_in2:
         type=["pdf", "png", "jpg", "jpeg"],
     )
 
-if st.button("חשב הצעת מחיר סופית ⚡", type="primary", use_container_width=True):
+if st.button("חשב הצעת מחיר סופית ⚡", type="primary", width="stretch"):
     if not api_key_input:
         st.error("יש להזין מפתח Gemini API בסרגל הצד (או להגדיר ב-Secrets של Streamlit).")
     elif not work_desc.strip() and plan_file is None:
@@ -410,7 +443,7 @@ if "quote_data" in st.session_state:
     edited_items = st.data_editor(
         q.get("items", []),
         num_rows="dynamic",
-        use_container_width=True,
+        width="stretch",
         column_config={
             "description": st.column_config.TextColumn("תיאור הסעיף", width="large"),
             "qty": st.column_config.NumberColumn("כמות", min_value=0.5, step=0.5),
@@ -423,8 +456,11 @@ if "quote_data" in st.session_state:
 
     # סנכרון חישוב שורות אם נערכו ידנית
     for item in edited_items:
-        item["total"] = float(item.get("qty", 1)) * float(item.get("unit_price", 0))
-    q["items"] = edited_items
+        item["description"] = item.get("description") or ""
+        item["unit"] = item.get("unit") or "יח'"
+        item["qty"] = float(item.get("qty") or 1)
+        item["unit_price"] = float(item.get("unit_price") or 0)
+        item["total"] = item["qty"] * item["unit_price"]
 
     base_sum = sum(float(i.get("total", 0)) for i in edited_items)
 
@@ -454,5 +490,5 @@ if "quote_data" in st.session_state:
         file_name=file_name,
         mime="application/pdf",
         type="primary",
-        use_container_width=True,
+        width="stretch",
     )
