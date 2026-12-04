@@ -328,25 +328,30 @@ def parse_json_response(raw_text: str) -> dict:
     return json.loads(cleaned)
 
 
-def analyze_work(api_key: str, description: str, uploaded_file) -> dict:
+def analyze_work(api_key: str, description: str, uploaded_files: list) -> dict:
     client = genai.Client(api_key=api_key)
     contents = [PRICING_RULES_PROMPT]
 
     if description.strip():
         contents.append(f"תיאור העבודה והמיקום מהמשתמש:\n{description.strip()}")
 
-    if uploaded_file is not None:
-        file_bytes = uploaded_file.getvalue()
-        mime_type = uploaded_file.type
-        if mime_type == "application/pdf":
+    for number, uploaded_file in enumerate(uploaded_files, start=1):
+        contents.append(f"קובץ {number} מתוך {len(uploaded_files)}: {uploaded_file.name}")
+        if uploaded_file.type == "application/pdf":
             contents.append(
-                types.Part.from_bytes(data=file_bytes, mime_type="application/pdf")
+                types.Part.from_bytes(data=uploaded_file.getvalue(), mime_type="application/pdf")
             )
-            contents.append("מצורפת תוכנית אדריכלית/חשמל ב-PDF. הפק ממנה כתב כמויות מלא ומפורט.")
         else:
-            img = Image.open(BytesIO(file_bytes))
-            contents.append(img)
-            contents.append("מצורף צילום תוכנית אדריכלית/חשמל. הפק ממנו כתב כמויות מלא ומפורט.")
+            contents.append(Image.open(BytesIO(uploaded_file.getvalue())))
+
+    if uploaded_files:
+        contents.append(
+            "מצורפים קבצים של תוכניות אדריכליות/חשמל או צילומים מהשטח. "
+            "עבור על כל הקבצים והפק כתב כמויות אחד, מלא ומסכם לכולם יחד. "
+            "אם אותו אזור או אותה נקודה מופיעים ביותר מקובץ אחד, ספור אותם פעם אחת בלבד. "
+            "תוספת נסיעה ומינימום יציאה יחושבו פעם אחת לכל ההצעה. "
+            "אם קובץ אינו קריא, או שלא ברור אם יש חפיפה בין קבצים, ציין זאת בהערות."
+        )
 
     last_error = None
     for attempt in range(3):
@@ -409,21 +414,23 @@ with col_in1:
     )
 with col_in2:
     customer_name = st.text_input("שם הלקוח (אופציונלי)", placeholder="לדוגמה: ישראל ישראלי")
-    plan_file = st.file_uploader(
-        "העלאת תוכנית אדריכלית (PDF או תמונה מהשטח)",
+    plan_files = st.file_uploader(
+        "העלאת תוכניות / תמונות מהשטח (אפשר כמה קבצים יחד)",
+        accept_multiple_files=True,
         type=["pdf", "png", "jpg", "jpeg"],
     )
 
 if st.button("חשב הצעת מחיר סופית ⚡", type="primary", width="stretch"):
     if not api_key_input:
         st.error("יש להזין מפתח Gemini API בסרגל הצד (או להגדיר ב-Secrets של Streamlit).")
-    elif not work_desc.strip() and plan_file is None:
+    elif not work_desc.strip() and not plan_files:
         st.warning("נא לרשום תיאור עבודה או להעלות תוכנית אדריכלית.")
     else:
         with st.spinner("מנתח את העבודה, מחשב מרחק מראשון לציון ומכין הצעה מדויקת..."):
             try:
-                result = analyze_work(api_key_input, work_desc, plan_file)
+                result = analyze_work(api_key_input, work_desc, plan_files)
                 st.session_state["quote_data"] = result
+                st.session_state.pop("items_editor", None)  # ניקוי עריכות מההצעה הקודמת
             except Exception as exc:
                 st.error(f"אירעה שגיאה בניתוח הנתונים: {exc}")
 
