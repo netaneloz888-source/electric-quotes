@@ -303,4 +303,13 @@ def generate_pdf_bytes(quote_data: dict, customer_name: str, adjustment: float) 
 
 
 def parse_json_response(raw_text: str) -> dict:
-    cleaned = re.sub(r"^```(?:json)?\s*|\s*
+   def parse_json_response(raw_text: str) -> dict:
+    cleaned = raw_text.strip()
+    if cleaned.startswith("```"):
+        lines = cleaned.splitlines()
+        if lines and lines[0].startswith("```"):
+            lines = lines[1:]
+        if lines and lines[-1].strip().startswith("```"):
+            lines = lines[:-1]
+        cleaned = "\n".join(lines).strip()
+    return json.loads(cleaned)
