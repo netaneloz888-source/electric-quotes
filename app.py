@@ -23,22 +23,43 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-    html, body, [class*="css"] {
-        direction: rtl;
-        text-align: right;
-        font-family: 'Segoe UI', Tahoma, sans-serif;
+    @import url('https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&display=swap');
+    html, body, .stApp { direction: rtl; text-align: right; }
+    .stApp, .stApp p, .stApp label, .stApp input, .stApp textarea, .stApp button p,
+    .stApp h1, .stApp h2, .stApp h3 { font-family: 'Heebo', 'Segoe UI', sans-serif; }
+    .stApp { background: #f1f5f9; color: #0f172a; }
+    header[data-testid="stHeader"] { background: transparent; }
+    .block-container { max-width: 1150px; padding-top: 3.5rem; }
+    .stTextInput input, .stTextArea textarea, .stNumberInput input { direction: rtl; text-align: right; }
+    .hero {
+        direction: rtl; text-align: right; width: 100%;
+        background: linear-gradient(135deg, #0f172a 0%, #1e3a5f 100%);
+        border-bottom: 5px solid #fbbf24; border-radius: 18px;
+        padding: 30px 34px; margin-bottom: 24px;
+        box-shadow: 0 10px 30px rgba(15, 23, 42, .18);
     }
-    .stTextInput input, .stTextArea textarea, .stNumberInput input {
-        direction: rtl;
-        text-align: right;
+    [data-testid="stElementContainer"]:has(.hero), [data-testid="stElementContainer"]:has(.hero) div[data-testid^="stMarkdown"] { width: 100% !important; }
+    .hero .title { color: #fff; font-size: clamp(1.5rem, 4vw, 2.4rem); font-weight: 800; line-height: 1.25; }
+    .hero .sub { color: #cbd5e1; margin-top: 6px; }
+    .hero a { color: #fbbf24; font-weight: 700; text-decoration: none; }
+    [data-testid="stSidebar"] { background: #fff; border-left: 1px solid #e2e8f0; }
+    .stTextInput div[data-baseweb="input"], .stTextArea div[data-baseweb="textarea"],
+    [data-testid="stFileUploaderDropzone"] { background: #fff; border-radius: 12px; }
+    [data-testid="stFileUploaderDropzone"] { border: 2px dashed #94a3b8; }
+    .stButton button, .stDownloadButton button {
+        background: #fbbf24; color: #0f172a; border: 0; border-radius: 12px;
+        min-height: 3.2rem; box-shadow: 0 4px 14px rgba(251, 191, 36, .35);
     }
+    .stButton button p, .stDownloadButton button p { font-weight: 700; font-size: 1.05rem; }
+    .stButton button:hover, .stDownloadButton button:hover { background: #f59e0b; color: #0f172a; }
+    [data-testid="stMetric"] {
+        background: #0f172a; border-radius: 14px; padding: 16px 22px;
+    }
+    [data-testid="stMetric"] * { color: #fff; }
+    [data-testid="stMetricValue"] * { color: #fbbf24; font-weight: 800; }
     .quote-box {
-        background-color: #f8fafc;
-        border: 1px solid #cbd5e1;
-        border-right: 5px solid #0f172a;
-        padding: 18px;
-        border-radius: 8px;
-        margin-bottom: 16px;
+        background: #fff; border: 1px solid #e2e8f0; border-right: 6px solid #fbbf24;
+        padding: 18px 22px; border-radius: 12px; margin-bottom: 16px;
     }
     </style>
     """,
@@ -54,45 +75,83 @@ MIN_CALLOUT_PRICE = 350
 OUT_OF_AREA_FUEL = 70
 GEMINI_MODELS = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.1-flash-lite"]
 
-PRICING_RULES_PROMPT = """
-אתה מערכת תמחור והנדסת חשמל עבור העסק "נתנאל עוז הררי פתרונות חשמל" (ממוקם בראשון לציון).
-תפקידך לנתח תיאור עבודה חופשי בעברית ו/או תוכנית אדריכלית/חשמל (תמונה או PDF), לפרק את העבודה לסעיפים מקצועיים, ולחשב מחיר סופי, מדויק והוגן כך שהחשמלאי לא יפסיד כסף.
-
-חוקי התמחור המחייבים (כל מחירי היחוס כוללים מע"מ 18%):
-1. נקודת חשמל רגילה (שקע / מאור סטנדרטי): 450 ש"ח ליחידה.
-2. קו תלת פאזי לאינדוקציה כולל חציבה בסיסית: 1,500 ש"ח (חובה לציין בהערות: "המחיר אינו כולל כיסוי / סגירת טיח לחציבה").
-3. תמחור חציבה מפורטת: 250 ש"ח למטר חציבה + עלות אביזרים/שקע/חיווט/הגנה בלוח לפי הצורך.
-   - לדוגמה: אם הלקוח/החשמלאי מציין "שקע תלת פאזי לאינדוקציה 6 מטר חציבה כולל חומר", חישוב מדויק יהיה 6 מטר * 250 ש"ח (1,500 ש"ח חציבה) + אביזרים וחומר (לדוגמה שקע כוח/תלת פאזי, חיווט 5x2.5/4, מאמ"ת תלת פאזי בהתאם לצורך — סביב 350–550 ש"ח לפי המורכבות, או פירוט ברור בין החציבה לאביזרים).
-4. הזזת קו תלת פאזי קיים (ללא חציבה חדשה מהלוח): מתומחר נמוך משמעותית מהתקנה חדשה (לרוב 550–850 ש"ח בהתאם לאורך ההזזה והאביזרים).
-5. החלפת מאמ"ת / מפסק פחת בלוח חשמל: 450 ש"ח.
-6. נסיעה ודלק (מוצא: ראשון לציון):
-   - עבודה בראשון לציון או נס ציונה: 0 ש"ח תוספת נסיעה.
-   - עבודה בכל עיר אחרת (חולון, בת ים, תל אביב, רחובות, יבנה, אשדוד וכו'): חובה להוסיף שורה נפרדת של "תוספת נסיעה ודלק מחוץ לאזור ראשון לציון / נס ציונה" בסך 70 ש"ח.
-7. מחיר מינימום ליציאת עבודה: 350 ש"ח (אם סך העבודה נמוך מ-350 ש"ח, יש להשלים למינימום יציאה 350 ש"ח).
-8. במקרה של העלאת תוכנית אדריכלית / תוכנית חשמל:
-   - זהה וספור את כל הנקודות (שקעים רגילים, שקעי כוח, נקודות מאור, מפסקים, נקודות תקשורת/TV, הכנות למזגן/דוד/אינדוקציה, לוח חשמל).
-   - הפק כתב כמויות מסודר עם כמות, מחיר יחידה וסה"כ לכל סעיף.
-   - הוסף הערת הסתייגות מקצועית: "כתב הכמויות מבוסס על קריאת התוכנית; תוספות חריגות בתוואי בשטח יתומחרו בנפרד."
-
-החזר אך ורק JSON תקני במבנה הבא (ללא טקסט נוסף מסביב):
-{
-  "city": "שם העיר שזוהתה או 'ראשון לציון'",
-  "work_title": "כותרת קצרה ומקצועית לעבודה",
-  "items": [
-    {
-      "description": "תיאור הסעיף בעברית ברורה ומקצועית",
-      "qty": 1,
-      "unit": "יח' / מטר / קומפלט",
-      "unit_price": 450,
-      "total": 450
-    }
-  ],
-  "notes": [
-    "הערה מקצועית 1 (למשל אי הכללת כיסוי חציבה במידה ויש חציבה)",
-    "תוקף הצעת המחיר הינו להיום בלבד."
-  ]
+# מחירון: קוד -> (שם, יחידה, מחיר כולל מע"מ). אפשר לשנות כאן או בסרגל הצד.
+CATALOG = {
+    "point": ("נקודת מאור / שקע רגיל", "יח'", 450),
+    "power": ("נקודת כוח (מזגן, דוד, תנור)", "יח'", 600),
+    "data": ("נקודת תקשורת / טלוויזיה", "יח'", 450),
+    "shutter": ("נקודת תריס חשמלי", "יח'", 600),
+    "main_panel": ("לוח ראשי תלת פאזי כולל ציוד", "קומפלט", 3000),
+    "sub_panel": ("לוח משני לקומה", "יח'", 1500),
+    "earthing": ("הארקת יסוד", "קומפלט", 5000),
+    "feed_line": ("קו הזנה ללוח", "מטר", 250),
+    "chasing": ("חציבה", "מטר", 250),
+    "intercom": ("אינטרקום", "יח'", 500),
+    "solar_ev": ("הכנה לסולארי / עמדת טעינה", "קומפלט", 3500),
+    "outdoor": ("נקודת תאורת חוץ / גינה", "יח'", 250),
+    "inspector": ("בדיקת חשמלאי בודק", "קומפלט", 1500),
+    "induction": ("קו תלת פאזי לאינדוקציה כולל חציבה בסיסית", "קומפלט", 1500),
+    "three_phase_acc": ("אביזרים, חיווט והגנה לקו תלת פאזי", "קומפלט", 450),
+    "breaker": ('החלפת מאמ"ת / מפסק פחת', "יח'", 450),
 }
+RISK_LEVELS = {"ללא": 0, "נמוך (10%)": 10, "בינוני (15%)": 15, "גבוה (25%)": 25}
+LOCAL_CITIES = ("ראשון", "ראשל", "נס ציונה")
+
+PRICING_RULES_PROMPT = """
+אתה מהנדס חשמל ותמחירן של העסק "נתנאל עוז הררי פתרונות חשמל" מראשון לציון.
+נתח את תיאור העבודה והתוכניות והחזר כמויות. את המחירים מחשבת המערכת, אל תחשב אותם.
+
+קודי הסעיפים:
+%CATALOG%
+other = עבודה שאין לה קוד (רק אז מלא suggested_price ליחידה, כולל מע"מ).
+
+כללים:
+- בתוכניות: ספור קומה אחר קומה וחדר אחר חדר, לפי המקרא. שורה נפרדת לכל קוד בכל קומה. שקע כפול או מרובע: ציין בתיאור.
+- אל תמציא כמויות. מה שלא קריא או לא ברור, וכן סעיף שכנראה נדרש אך לא מופיע בתוכנית (לוח, הארקה, הזנה, תקשורת, בודק), כתוב ב-to_check. אם המשתמש ביקש אותו במפורש, הוסף אותו כסעיף.
+- מחירי הנקודות כוללים חומר וחציבה רגילה. חציבה שצוינה במטרים, או חציבה ארוכה וחריגה, תתווסף כסעיף chasing לפי מטרים.
+- אינדוקציה עם אורך חציבה מפורש: chasing לפי המטרים ועוד three_phase_acc, בלי induction.
+- הזזת קו תלת פאזי קיים: other, בין 550 ל-850.
+- אל תוסיף נסיעה, המערכת מוסיפה.
+- הערך את מקדם הסיכון (risk_level): "ללא" לעבודה ברורה ופשוטה; "נמוך" לאי ודאות קטנה; "בינוני" לשיפוץ בבית ישן, תיאור חלקי או תוואי לא ידוע; "גבוה" לקירות בטון, איתור תקלות, תוכנית לא ברורה או פרויקט גדול עם הרבה נעלמים. נמק ב-risk_reasons.
+
+החזר אך ורק JSON:
+{"city": "ראשון לציון", "work_title": "כותרת",
+ "items": [{"code": "point", "floor": "קרקע או ריק", "description": "תיאור", "qty": 1, "suggested_price": 0}],
+ "risk_level": "ללא", "risk_reasons": ["..."], "to_check": ["..."],
+ "notes": ["הערה מקצועית ללקוח"]}
 """
+
+
+def price_quote(raw: dict, prices: dict) -> dict:
+    """הופך את הכמויות שה-AI החזיר לשורות מתומחרות לפי המחירון."""
+    items = []
+    for row in raw.get("items", []):
+        code = row.get("code")
+        qty = float(row.get("qty") or 0)
+        if qty <= 0:
+            continue
+        name, unit, _ = CATALOG.get(code, ("עבודה נוספת", "קומפלט", 0))
+        price = prices[code] if code in CATALOG else float(row.get("suggested_price") or 0)
+        desc = row.get("description") or name
+        if row.get("floor"):
+            desc = f"{row['floor']}: {desc}"
+        if code not in CATALOG:
+            raw.setdefault("to_check", []).append(f"מחיר שהוצע ע\"י ה-AI ולא מהמחירון: {desc} ({price:,.0f} ש\"ח)")
+        items.append({"description": desc, "qty": qty, "unit": unit, "unit_price": price, "total": qty * price})
+    return {**raw, "items": items}
+
+
+def apply_risk_and_travel(quote: dict, percent: int) -> list:
+    """מקדם הסיכון מגולם במחירי היחידה. נסיעה מתווספת בלי מקדם."""
+    items = []
+    for item in quote["items"]:
+        price = round(item["unit_price"] * (1 + percent / 100))
+        items.append({**item, "unit_price": price, "total": price * item["qty"]})
+    city = quote.get("city") or ""
+    if city and not any(c in city for c in LOCAL_CITIES):
+        items.append({"description": "תוספת נסיעה ודלק", "qty": 1.0, "unit": "קומפלט",
+                      "unit_price": OUT_OF_AREA_FUEL, "total": OUT_OF_AREA_FUEL})
+    return items
 
 
 def bidi_hebrew(text: str) -> str:
@@ -195,7 +254,7 @@ def generate_pdf_bytes(quote_data: dict, customer_name: str, adjustment: float) 
 
     # פרטי הצעה ולקוח
     pdf.set_heb_font("B", 15)
-    pdf.cell(0, 10, bidi_hebrew("הצעת מחיר / כתב כמויות"), align="R", new_x="LMARGIN", new_y="NEXT")
+    pdf.cell(0, 10, bidi_hebrew("הערכת מחיר ראשונית / כתב כמויות" if quote_data.get("preliminary") else "הצעת מחיר / כתב כמויות"), align="R", new_x="LMARGIN", new_y="NEXT")
 
     pdf.set_heb_font("", 11)
     client_display = customer_name.strip() if customer_name.strip() else "לקוח/ה יקר/ה"
@@ -312,6 +371,9 @@ def generate_pdf_bytes(quote_data: dict, customer_name: str, adjustment: float) 
         f"תוקף הצעת המחיר הינו להיום בלבד ({today_str}).",
         "עבודות חציבה אינן כוללות סגירת טיח / צבע אלא אם צוין אחרת במפורש.",
     ]
+    if quote_data.get("preliminary"):
+        default_notes.insert(0, "הערכה ראשונית בלבד. המחיר הסופי ייקבע לאחר ביקור בשטח.")
+        default_notes.insert(1, 'ביקור להצעת מחיר: 200 ש"ח, יזוכו במלואם במידה והעבודה תוזמן.')
     for dn in default_notes:
         if not any(dn[:15] in existing for existing in notes):
             notes.append(dn)
@@ -330,7 +392,10 @@ def parse_json_response(raw_text: str) -> dict:
 
 def analyze_work(api_key: str, description: str, uploaded_files: list) -> dict:
     client = genai.Client(api_key=api_key)
-    contents = [PRICING_RULES_PROMPT]
+    catalog_text = "\n".join(f"{code} = {name} ({unit})" for code, (name, unit, _) in CATALOG.items())
+    contents = [PRICING_RULES_PROMPT.replace("%CATALOG%", catalog_text)]
+    # לקריאת תוכניות מתחילים מהמודל החזק יותר
+    models = sorted(GEMINI_MODELS, key=lambda m: "lite" in m) if uploaded_files else GEMINI_MODELS
 
     if description.strip():
         contents.append(f"תיאור העבודה והמיקום מהמשתמש:\n{description.strip()}")
@@ -357,7 +422,7 @@ def analyze_work(api_key: str, description: str, uploaded_files: list) -> dict:
     for attempt in range(3):
         if attempt:
             time.sleep(5 * attempt)  # המתנה לפני ניסיון חוזר בזמן עומס
-        for model_name in GEMINI_MODELS:
+        for model_name in models:
             try:
                 response = client.models.generate_content(
                     model=model_name,
@@ -387,23 +452,24 @@ with st.sidebar:
             help="הדבק מפתח מ-Google AI Studio או הגדר ב-Secrets של Streamlit Cloud.",
         )
     st.divider()
-    st.markdown(
-        f"""
-        **עוגני התמחור הפעילים:**
-        - מינימום יציאה: **350 ₪**
-        - נקודה רגילה: **450 ₪**
-        - תלת פאזי + חציבה: **1,500 ₪** (ללא כיסוי)
-        - מטר חציבה: **250 ₪/מ'** + אביזרים
-        - החלפת מאמ"ת / פחת: **450 ₪**
-        - נסיעה (ראשל"צ / נס ציונה): **ללא עלות**
-        - נסיעה מחוץ לאזור: **+70 ₪**
-        - מע"מ כלול: **18%**
-        """
-    )
+    with st.expander('💰 המחירון שלי (כולל מע"מ)'):
+        st.caption("שינוי כאן תקף עד רענון הדף. לשינוי קבוע עדכן את CATALOG בקוד.")
+        prices = {
+            code: st.number_input(f"{name} ({unit})", min_value=0, value=price, step=50, key=f"price_{code}")
+            for code, (name, unit, price) in CATALOG.items()
+        }
 
 # --- ממשק ראשי ---
-st.title(f"⚡ {BUSINESS_NAME}")
-st.caption(f"מערכת חכמה להפקת הצעות מחיר וכתבי כמויות ב-PDF | טלפון: {BUSINESS_PHONE}")
+st.markdown(
+    f"""
+    <div class="hero">
+        <div class="title">⚡ {BUSINESS_NAME}</div>
+        <div class="sub"><bdi>הצעות מחיר וכתבי כמויות ב-PDF</bdi> &nbsp;|&nbsp;
+        <a href="tel:{BUSINESS_PHONE}">{BUSINESS_PHONE}</a></div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
 col_in1, col_in2 = st.columns([2, 1])
 with col_in1:
@@ -420,6 +486,8 @@ with col_in2:
         type=["pdf", "png", "jpg", "jpeg"],
     )
 
+preliminary = st.checkbox("הערכה ראשונית לפני ביקור בשטח", value=True)
+
 if st.button("חשב הצעת מחיר סופית ⚡", type="primary", width="stretch"):
     if not api_key_input:
         st.error("יש להזין מפתח Gemini API בסרגל הצד (או להגדיר ב-Secrets של Streamlit).")
@@ -429,8 +497,12 @@ if st.button("חשב הצעת מחיר סופית ⚡", type="primary", width="s
         with st.spinner("מנתח את העבודה, מחשב מרחק מראשון לציון ומכין הצעה מדויקת..."):
             try:
                 result = analyze_work(api_key_input, work_desc, plan_files)
-                st.session_state["quote_data"] = result
-                st.session_state.pop("items_editor", None)  # ניקוי עריכות מההצעה הקודמת
+                st.session_state["quote_data"] = price_quote(result, prices)
+                level = str(result.get("risk_level", ""))
+                st.session_state["risk"] = next(
+                    (k for k in RISK_LEVELS if level and k.startswith(level)), "ללא"
+                )
+                st.session_state["run_id"] = st.session_state.get("run_id", 0) + 1
             except Exception as exc:
                 st.error(f"אירעה שגיאה בניתוח הנתונים: {exc}")
 
@@ -451,8 +523,15 @@ if "quote_data" in st.session_state:
         unsafe_allow_html=True,
     )
 
+    risk = st.selectbox("מקדם סיכון (ה-AI הציע, אתה מחליט)", list(RISK_LEVELS), key="risk")
+    for reason in q.get("risk_reasons", []):
+        st.caption(f"• {reason}")
+    if q.get("to_check"):
+        st.warning("לבדיקה לפני שליחה (לא מופיע ב-PDF):\n\n" + "\n".join(f"- {t}" for t in q["to_check"]))
+    st.caption("שינוי מקדם הסיכון מאפס עריכות ידניות בטבלה.")
+
     edited_items = st.data_editor(
-        q.get("items", []),
+        apply_risk_and_travel(q, RISK_LEVELS[risk]),
         num_rows="dynamic",
         width="stretch",
         column_config={
@@ -462,7 +541,7 @@ if "quote_data" in st.session_state:
             "unit_price": st.column_config.NumberColumn('מחיר יח\' (כולל מע"מ)', min_value=0, step=10),
             "total": st.column_config.NumberColumn('סה"כ שורה (כולל מע"מ)', min_value=0, step=10),
         },
-        key="items_editor",
+        key=f"items_editor_{risk}_{st.session_state.get('run_id', 0)}",
     )
 
     # סנכרון חישוב שורות אם נערכו ידנית
@@ -491,7 +570,9 @@ if "quote_data" in st.session_state:
             delta=f"{price_adjustment:+,.0f} ₪ התאמה" if price_adjustment != 0 else None,
         )
 
-    pdf_bytes = generate_pdf_bytes(q, customer_name, float(price_adjustment))
+    pdf_bytes = generate_pdf_bytes(
+        {**q, "items": edited_items, "preliminary": preliminary}, customer_name, float(price_adjustment)
+    )
     safe_city = re.sub(r"[^\w\u0590-\u05FF-]+", "_", q.get("city", "quote"))
     file_name = f"הצעת_מחיר_{safe_city}_{datetime.date.today().strftime('%d-%m-%Y')}.pdf"
 
