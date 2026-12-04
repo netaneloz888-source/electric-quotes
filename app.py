@@ -27,6 +27,13 @@ st.markdown(
         text-align: right;
         font-family: 'Segoe UI', Tahoma, sans-serif;
     }
+    ul, ol {
+        direction: rtl;
+        text-align: right;
+    }
+    li {
+        text-align: right;
+    }
     .stTextInput input, .stTextArea textarea, .stNumberInput input {
         direction: rtl;
         text-align: right;
@@ -50,7 +57,6 @@ BUSINESS_PHONE = "0545520445"
 FOOTER_RIGHTS = f"כל הזכויות שייכות לנתנאל עוז הררי {BUSINESS_PHONE}"
 VAT_RATE = 0.18
 MIN_CALLOUT_PRICE = 350
-OUT_OF_AREA_FUEL = 70
 
 PRICING_RULES_PROMPT = """
 אתה מערכת תמחור והנדסת חשמל עבור העסק "נתנאל עוז הררי פתרונות חשמל" (ממוקם בראשון לציון).
@@ -60,7 +66,7 @@ PRICING_RULES_PROMPT = """
 1. נקודת חשמל רגילה (שקע / מאור סטנדרטי): 450 ש"ח ליחידה.
 2. קו תלת פאזי לאינדוקציה כולל חציבה בסיסית: 1,500 ש"ח (חובה לציין בהערות: "המחיר אינו כולל כיסוי / סגירת טיח לחציבה").
 3. תמחור חציבה מפורטת: 250 ש"ח למטר חציבה + עלות אביזרים/שקע/חיווט/הגנה בלוח לפי הצורך.
-   - לדוגמה: אם הלקוח/החשמלאי מציין "שקע תלת פאזי לאינדוקציה 6 מטר חציבה כולל חומר", חישוב מדויק יהיה 6 מטר * 250 ש"ח (1,500 ש"ח חציבה) + אביזרים וחומר (לדוגמה שקע כוח/תלת פאזי, חיווט 5x2.5/4, מאמ"ת תלת פאזי בהתאם לצורך — סביב 350–550 ש"ח לפי המורכבות, או פירוט ברור בין החציבה לאביזרים).
+   - לדוגמה: אם הלקוח/החשמלאי מציין "שקע תלת פאזי לאינדוקציה 6 מטר חציבה כולל חומר", חישוב מדויק יהיה 6 מטר * 250 ש"ח (1,500 ש"ח חציבה) + אביזרים וחומר (לדוגמה שקע כוח/תלת פאזי, חיווט 5x2.5/4, מאמ"ת תלת פאזי בהתאם לצורך — או פירוט ברור בין החציבה לאביזרים).
 4. הזזת קו תלת פאזי קיים (ללא חציבה חדשה מהלוח): מתומחר נמוך משמעותית מהתקנה חדשה (לרוב 550–850 ש"ח בהתאם לאורך ההזזה והאביזרים).
 5. החלפת מאמ"ת / מפסק פחת בלוח חשמל: 450 ש"ח.
 6. נסיעה ודלק (מוצא: ראשון לציון):
@@ -194,7 +200,6 @@ def generate_pdf_bytes(quote_data: dict, customer_name: str, adjustment: float) 
     pdf.ln(5)
 
     # כותרות טבלה (מימין לשמאל)
-    # עמודות מימין לשמאל: סה"כ (30) | מחיר יח' (28) | יחידה (22) | כמות (20) | תיאור העבודה (80)
     col_widths = [30, 28, 22, 20, 80]
     headers = ['סה"כ (ש"ח)', 'מחיר יח\'', "יחידה", "כמות", "תיאור הסעיף"]
 
@@ -224,7 +229,6 @@ def generate_pdf_bytes(quote_data: dict, customer_name: str, adjustment: float) 
             desc,
         ]
 
-        # חישוב גובה שורה לפי אורך תיאור
         line_count = max(1, (len(desc) // 38) + 1)
         row_h = max(8, line_count * 6)
 
@@ -299,160 +303,4 @@ def generate_pdf_bytes(quote_data: dict, customer_name: str, adjustment: float) 
 
 
 def parse_json_response(raw_text: str) -> dict:
-    cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text.strip(), flags=re.MULTILINE)
-    return json.loads(cleaned)
-
-
-def analyze_work(api_key: str, description: str, uploaded_file) -> dict:
-    client = genai.Client(api_key=api_key)
-    contents = [PRICING_RULES_PROMPT]
-
-    if description.strip():
-        contents.append(f"תיאור העבודה והמיקום מהמשתמש:\n{description.strip()}")
-
-    if uploaded_file is not None:
-        file_bytes = uploaded_file.getvalue()
-        mime_type = uploaded_file.type
-        if mime_type == "application/pdf":
-            contents.append(
-                types.Part.from_bytes(data=file_bytes, mime_type="application/pdf")
-            )
-            contents.append("מצורפת תוכנית אדריכלית/חשמל ב-PDF. הפק ממנה כתב כמויות מלא ומפורט.")
-        else:
-            img = Image.open(BytesIO(file_bytes))
-            contents.append(img)
-            contents.append("מצורף צילום תוכנית אדריכלית/חשמל. הפק ממנו כתב כמויות מלא ומפורט.")
-
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
-        contents=contents,
-        config=types.GenerateContentConfig(
-            temperature=0.15,
-            response_mime_type="application/json",
-        ),
-    )
-    return parse_json_response(response.text)
-
-
-# --- סרגל צד להגדרת מפתח API ---
-with st.sidebar:
-    st.header("⚙️ הגדרות חיבור")
-    default_key = st.secrets.get("GEMINI_API_KEY", "") if hasattr(st, "secrets") else ""
-    api_key_input = st.text_input(
-        "מפתח Gemini API",
-        value=default_key,
-        type="password",
-        help="הדבק מפתח מ-Google AI Studio או הגדר ב-Secrets של Streamlit Cloud.",
-    )
-    st.divider()
-    st.markdown(
-        f"""
-        **עוגני התמחור הפעילים:**
-        - מינימום יציאה: **350 ₪**
-        - נקודה רגילה: **450 ₪**
-        - תלת פאזי + חציבה: **1,500 ₪** (ללא כיסוי)
-        - מטר חציבה: **250 ₪/מ'** + אביזרים
-        - החלפת מאמ"ת / פחת: **450 ₪**
-        - נסיעה (ראשל"צ / נס ציונה): **ללא עלות**
-        - נסיעה מחוץ לאזור: **+70 ₪**
-        - מע"מ כלול: **18%**
-        """
-    )
-
-# --- ממשק ראשי ---
-st.title(f"⚡ {BUSINESS_NAME}")
-st.caption(f"מערכת חכמה להפקת הצעות מחיר וכתבי כמויות ב-PDF | טלפון: {BUSINESS_PHONE}")
-
-col_in1, col_in2 = st.columns([2, 1])
-with col_in1:
-    work_desc = st.text_area(
-        "תאר את העבודה והעיר בחופשיות (לדוגמה: עבודה בחולון שקע תלת פאזי לאינדוקציה 6 מטר חציבה כולל חומר)",
-        height=120,
-        placeholder="רשום כאן מה העבודה, איזו עיר, כמה מטר חציבה או פרטים מהשטח...",
-    )
-with col_in2:
-    customer_name = st.text_input("שם הלקוח (אופציונלי)", placeholder="לדוגמה: ישראל ישראלי")
-    plan_file = st.file_uploader(
-        "העלאת תוכנית אדריכלית (PDF או תמונה מהשטח)",
-        type=["pdf", "png", "jpg", "jpeg"],
-    )
-
-if st.button("חשב הצעת מחיר סופית ⚡", type="primary", use_container_width=True):
-    if not api_key_input:
-        st.error("יש להזין מפתח Gemini API בסרגל הצד (או להגדיר ב-Secrets של Streamlit).")
-    elif not work_desc.strip() and plan_file is None:
-        st.warning("נא לרשום תיאור עבודה או להעלות תוכנית אדריכלית.")
-    else:
-        with st.spinner("מנתח את העבודה, מחשב מרחק מראשון לציון ומכין הצעה מדויקת..."):
-            try:
-                result = analyze_work(api_key_input, work_desc, plan_file)
-                st.session_state["quote_data"] = result
-            except Exception as exc:
-                st.error(f"אירעה שגיאה בניתוח הנתונים: {exc}")
-
-# --- תצוגת תוצאה, התאמת מחיר והפקת PDF ---
-if "quote_data" in st.session_state:
-    q = st.session_state["quote_data"]
-    st.divider()
-    st.subheader("📋 תצוגה מקדימה והתאמה לפני הפקת PDF")
-
-    st.markdown(
-        f"""
-        <div class="quote-box">
-            <strong>עיר ביצוע:</strong> {q.get('city', 'ראשון לציון')} &nbsp;|&nbsp;
-            <strong>נושא:</strong> {q.get('work_title', '')} &nbsp;|&nbsp;
-            <strong>תוקף הצעה:</strong> להיום בלבד
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    edited_items = st.data_editor(
-        q.get("items", []),
-        num_rows="dynamic",
-        use_container_width=True,
-        column_config={
-            "description": st.column_config.TextColumn("תיאור הסעיף", width="large"),
-            "qty": st.column_config.NumberColumn("כמות", min_value=0.5, step=0.5),
-            "unit": st.column_config.TextColumn("יחידה", width="small"),
-            "unit_price": st.column_config.NumberColumn('מחיר יח\' (כולל מע"מ)', min_value=0, step=10),
-            "total": st.column_config.NumberColumn('סה"כ שורה (כולל מע"מ)', min_value=0, step=10),
-        },
-        key="items_editor",
-    )
-
-    # סנכרון חישוב שורות אם נערכו ידנית
-    for item in edited_items:
-        item["total"] = float(item.get("qty", 1)) * float(item.get("unit_price", 0))
-    q["items"] = edited_items
-
-    base_sum = sum(float(i.get("total", 0)) for i in edited_items)
-
-    col_adj1, col_adj2 = st.columns([1, 2])
-    with col_adj1:
-        price_adjustment = st.number_input(
-            "הוספה / הפחתה ידנית בש\"ח (לפני הפקת PDF)",
-            value=0,
-            step=50,
-            help="הכנס מספר חיובי להוספה (למשל 200) או שלילי להנחה (למשל -150).",
-        )
-    with col_adj2:
-        final_price = max(MIN_CALLOUT_PRICE, base_sum + price_adjustment)
-        st.metric(
-            label='מחיר סופי ללקוח (כולל 18% מע"מ)',
-            value=f"{final_price:,.0f} ₪",
-            delta=f"{price_adjustment:+,.0f} ₪ התאמה" if price_adjustment != 0 else None,
-        )
-
-    pdf_bytes = generate_pdf_bytes(q, customer_name, float(price_adjustment))
-    safe_city = re.sub(r"[^\w\u0590-\u05FF-]+", "_", q.get("city", "quote"))
-    file_name = f"הצעת_מחיר_{safe_city}_{datetime.date.today().strftime('%d-%m-%Y')}.pdf"
-
-    st.download_button(
-        label="📄 הורד הצעת מחיר מוכנה ב-PDF",
-        data=pdf_bytes,
-        file_name=file_name,
-        mime="application/pdf",
-        type="primary",
-        use_container_width=True,
-    )
+    cleaned = re.sub(r"^```(?:json)?\s*|\s*
